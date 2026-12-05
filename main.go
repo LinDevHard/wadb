@@ -104,7 +104,7 @@ func executeCLI(args []string) int {
 	if err := opts.validateOutput(); err != nil {
 		return finishCLIError(commandAction(args), usageError{err}, opts.structuredJSON(), fs.Usage)
 	}
-	if opts.RestartADB && !(fs.NArg() == 1 && fs.Arg(0) == "doctor") {
+	if opts.RestartADB && (fs.NArg() != 1 || fs.Arg(0) != "doctor") {
 		return finishCLIError(commandAction(args), usageError{errors.New("--restart-adb is only valid with doctor")}, opts.structuredJSON(), fs.Usage)
 	}
 	if *showVersion {
