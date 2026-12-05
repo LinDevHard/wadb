@@ -102,9 +102,16 @@ Report the local
 .BR adb ,
 its platform\-tools version, the network interfaces worth passing to
 .BR \-\-iface ,
-and the mDNS services
+the adb server's mDNS settings, and the mDNS services
 .B adb
 can see.
+If
+.B adb server-status
+is unavailable, report a warning and continue checking services.
+With
+.BR \-\-restart\-adb ,
+stop and start the adb server before checking mDNS services. This interrupts
+current adb connections.
 .TP
 .B capabilities
 Describe the agent-facing command contract without starting
@@ -131,6 +138,15 @@ locations, $PATH, and the Homebrew commandline\-tools directory.
 Browse for mDNS on a single network interface instead of all of them. Use this
 when a VPN tunnel, a container bridge, or a second NIC swallows the multicast
 traffic. An unusable name is rejected immediately.
+.TP
+.B \-\-restart\-adb
+Only with
+.BR doctor :
+run
+.B adb kill-server
+then
+.B adb start-server
+before mDNS diagnostics. This interrupts current adb connections.
 .TP
 .B \-\-pair\-only
 Pair the device, then exit without running

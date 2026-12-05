@@ -5,6 +5,7 @@ _wadb() {
         '--adb=[path to adb binary]:adb binary:_files' \
         '--iface=[network interface to browse for mDNS]:interface:_net_interfaces' \
         '--pair-only[pair the device, then exit without running adb connect]' \
+		'--restart-adb[kill and restart the adb server for doctor]' \
         '--qr-ascii[render the QR code with plain ASCII blocks]' \
         '--qr-invert[invert the QR code for terminals with a light background]' \
         '--qr-sixel[render the QR code as a sixel image]' \

@@ -147,6 +147,7 @@ Useful diagnostics:
 
 ```sh
 wadb doctor
+wadb doctor --restart-adb
 wadb devices
 wadb devices --scan-timeout 5s
 wadb --verbose
@@ -160,7 +161,9 @@ wadb --qr-sixel
 WADB_ADB=/path/to/adb WADB_PAIR_ONLY=true wadb
 ```
 
-`doctor` checks the local `adb`, lists the network interfaces worth browsing, starts the server, and prints mDNS services reported by `adb mdns services`. `--verbose` prints discovered mDNS entries during pairing.
+`doctor` checks the local `adb`, lists the network interfaces worth browsing, starts the server, inspects its mDNS settings with `adb server-status`, and prints services reported by `adb mdns services`. If the installed adb does not support `server-status`, doctor reports a warning and continues. JSON output includes `mdns_enabled` and `mdns_backend` when available. `--verbose` prints discovered mDNS entries during pairing.
+
+If the adb daemon is stuck, run `wadb doctor --restart-adb` to execute `adb kill-server` followed by `adb start-server` before checking mDNS. This interrupts current adb connections. Structured output includes `adb_restarted: true` after a successful restart.
 
 Use `--iface` when discovery times out on a host with more than one network path — a VPN tunnel, a container bridge, or a second NIC can swallow the multicast traffic before it reaches your Wi-Fi interface. `wadb doctor` lists the candidate names, and an unusable one fails immediately instead of timing out.
 

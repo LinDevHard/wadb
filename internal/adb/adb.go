@@ -281,6 +281,53 @@ func StartServer(ctx context.Context, adbPath string) error {
 	return nil
 }
 
+// KillServer stops the adb daemon before an explicit restart.
+func KillServer(ctx context.Context, adbPath string) error {
+	cmd := exec.CommandContext(ctx, adbPath, "kill-server")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("adb kill-server: %w: %s", err, bytes.TrimSpace(out))
+	}
+	return nil
+}
+
+type ServerStatusInfo struct {
+	MDNSEnabled *bool
+	MDNSBackend string
+}
+
+// ServerStatus reads adb's server settings after the server has started.
+func ServerStatus(ctx context.Context, adbPath string) (ServerStatusInfo, error) {
+	cmd := exec.CommandContext(ctx, adbPath, "server-status")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return ServerStatusInfo{}, fmt.Errorf("adb server-status: %w: %s", err, bytes.TrimSpace(out))
+	}
+	return ParseServerStatus(string(out)), nil
+}
+
+// ParseServerStatus extracts the mDNS fields from adb's text-proto output.
+func ParseServerStatus(raw string) ServerStatusInfo {
+	var status ServerStatusInfo
+	for _, line := range strings.Split(raw, "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
+		if !ok {
+			continue
+		}
+		value = strings.Trim(strings.TrimSpace(value), `"`)
+		switch key {
+		case "mdns_enabled":
+			if value == "true" || value == "false" {
+				enabled := value == "true"
+				status.MDNSEnabled = &enabled
+			}
+		case "mdns_backend":
+			status.MDNSBackend = value
+		}
+	}
+	return status
+}
+
 // Pair runs `adb pair host:port`, sends the password through stdin so it is not
 // exposed in the process arguments, and returns the stdout/stderr on failure.
 // Success is detected by the "Successfully paired" substring, which adb prints

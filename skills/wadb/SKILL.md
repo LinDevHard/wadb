@@ -10,6 +10,8 @@ Use `wadb` for Android Wireless debugging on the user's local network. It orches
 ## Choose the operation
 
 - Diagnose setup or discovery with `wadb doctor --non-interactive --output json`.
+- Check the doctor's `mdns_enabled`, `mdns_backend`, warnings, and hints when wireless discovery fails.
+- If the adb daemon is stuck, use `wadb doctor --restart-adb --non-interactive --output json`; this interrupts current adb connections.
 - Inspect devices with `wadb devices --non-interactive --output json` before selecting or changing a connection.
 - Reconnect an already paired device with `wadb connect --device <id-or-address> --non-interactive --output json`.
 - Pair from Android's six-digit-code dialog with `wadb pair <host:port> --non-interactive --output json`. Start the process, then provide the code through redirected stdin. Never put the pairing code in command arguments, environment variables, shell history, logs, or the response to the user.

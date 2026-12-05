@@ -85,6 +85,10 @@ func TestDoctorUsesExplicitADBPath(t *testing.T) {
 
 	wantADB := "/tmp/doctor-adb"
 	var started, listed bool
+	adbKillServer = func(context.Context, string) error {
+		t.Fatal("kill-server called without --restart-adb")
+		return nil
+	}
 
 	getADBVersion = func(_ context.Context, adbPath string) (adb.VersionInfo, error) {
 		if adbPath != wantADB {
@@ -118,6 +122,123 @@ func TestDoctorUsesExplicitADBPath(t *testing.T) {
 	}
 	if !listed {
 		t.Fatal("MDNSServices was not called")
+	}
+}
+
+func TestCapabilitiesIdentifyDoctorRestartAsMutating(t *testing.T) {
+	for _, command := range buildCapabilities().Commands {
+		if command.Invocation == "wadb doctor --restart-adb" {
+			if !command.MutatesState || !command.SupportsStructuredOutput {
+				t.Fatalf("restart capability = %+v", command)
+			}
+			return
+		}
+	}
+	t.Fatal("doctor restart capability missing")
+}
+
+func TestDoctorRestartADBStopsThenStartsBeforeMDNS(t *testing.T) {
+	restore := replaceHooks(t)
+	defer restore()
+
+	var calls []string
+	adbKillServer = func(_ context.Context, path string) error {
+		calls = append(calls, "kill:"+path)
+		return nil
+	}
+	adbStartServer = func(_ context.Context, path string) error {
+		calls = append(calls, "start:"+path)
+		return nil
+	}
+	adbMDNSServices = func(_ context.Context, path string) (string, error) {
+		calls = append(calls, "mdns:"+path)
+		return "", nil
+	}
+
+	stdout := captureStdout(t, func() {
+		if code := executeCLI([]string{"doctor", "--restart-adb", "--adb", "/tmp/doctor-adb", "--output", "json"}); code != 0 {
+			t.Fatalf("exit code = %d", code)
+		}
+	})
+	if got, want := strings.Join(calls, ","), "kill:/tmp/doctor-adb,start:/tmp/doctor-adb,mdns:/tmp/doctor-adb"; got != want {
+		t.Fatalf("calls = %q, want %q", got, want)
+	}
+	response := decodeJSONResponse(t, stdout)
+	result := response.Result.(map[string]any)
+	if result["adb_server"] != "running" || result["adb_restarted"] != true {
+		t.Fatalf("doctor result = %#v", result)
+	}
+}
+
+func TestDoctorRestartADBStopsOnKillFailure(t *testing.T) {
+	restore := replaceHooks(t)
+	defer restore()
+
+	adbKillServer = func(context.Context, string) error { return errors.New("daemon refused") }
+	adbStartServer = func(context.Context, string) error {
+		t.Fatal("start-server called after kill-server failed")
+		return nil
+	}
+	stdout := captureStdout(t, func() {
+		if code := executeCLI([]string{"doctor", "--restart-adb", "--adb", "/tmp/doctor-adb", "--output", "json"}); code != 1 {
+			t.Fatalf("exit code = %d, want 1", code)
+		}
+	})
+	response := decodeJSONResponse(t, stdout)
+	if response.OK || response.Error.Code != "adb_error" || !strings.Contains(response.Error.Message, "daemon refused") {
+		t.Fatalf("doctor error = %+v", response)
+	}
+}
+
+func TestDoctorReportsMDNSConfiguration(t *testing.T) {
+	restore := replaceHooks(t)
+	defer restore()
+
+	adbServerStatus = func(context.Context, string) (adb.ServerStatusInfo, error) {
+		disabled := false
+		return adb.ServerStatusInfo{MDNSEnabled: &disabled, MDNSBackend: "OPENSCREEN"}, nil
+	}
+	getADBVersion = func(context.Context, string) (adb.VersionInfo, error) {
+		return adb.VersionInfo{PlatformToolsMajor: 37}, nil
+	}
+	stdout := captureStdout(t, func() {
+		if err := doctor(runOptions{ADBPath: "/tmp/adb", Output: "json"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	response := decodeJSONResponse(t, stdout)
+	result := response.Result.(map[string]any)
+	if result["mdns_enabled"] != false || result["mdns_backend"] != "OPENSCREEN" {
+		t.Fatalf("doctor result = %#v", result)
+	}
+	warnings := fmt.Sprint(result["warnings"])
+	if !strings.Contains(warnings, "mDNS is disabled") || !strings.Contains(warnings, "OPENSCREEN") {
+		t.Fatalf("warnings = %q", warnings)
+	}
+	if strings.Contains(fmt.Sprint(result["hints"]), "No mDNS services is normal") {
+		t.Fatalf("misleading hints = %v", result["hints"])
+	}
+}
+
+func TestDoctorContinuesWhenServerStatusUnavailable(t *testing.T) {
+	restore := replaceHooks(t)
+	defer restore()
+	adbServerStatus = func(context.Context, string) (adb.ServerStatusInfo, error) {
+		return adb.ServerStatusInfo{}, errors.New("unknown command")
+	}
+	calledMDNS := false
+	adbMDNSServices = func(context.Context, string) (string, error) {
+		calledMDNS = true
+		return "", nil
+	}
+	stdout := captureStdout(t, func() {
+		if err := doctor(runOptions{ADBPath: "/tmp/adb", Output: "json"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	result := decodeJSONResponse(t, stdout).Result.(map[string]any)
+	if !calledMDNS || !strings.Contains(fmt.Sprint(result["warnings"]), "server-status") {
+		t.Fatalf("doctor result = %#v, calledMDNS = %t", result, calledMDNS)
 	}
 }
 
@@ -965,6 +1086,8 @@ func replaceHooks(t *testing.T) func() {
 	oldFindADB := findADB
 	oldGetADBVersion := getADBVersion
 	oldADBStartServer := adbStartServer
+	oldADBKillServer := adbKillServer
+	oldADBServerStatus := adbServerStatus
 	oldADBMDNSServices := adbMDNSServices
 	oldADBDevices := adbDevices
 	oldADBDisconnect := adbDisconnect
@@ -984,6 +1107,8 @@ func replaceHooks(t *testing.T) func() {
 		return adb.VersionInfo{}, nil
 	}
 	adbStartServer = func(context.Context, string) error { return nil }
+	adbKillServer = func(context.Context, string) error { return nil }
+	adbServerStatus = func(context.Context, string) (adb.ServerStatusInfo, error) { return adb.ServerStatusInfo{}, nil }
 	adbMDNSServices = func(context.Context, string) (string, error) { return "", nil }
 	adbDevices = func(context.Context, string) ([]adb.DeviceEntry, error) { return nil, nil }
 	adbDisconnect = func(context.Context, string, string) (string, error) { return "", nil }
@@ -1003,6 +1128,8 @@ func replaceHooks(t *testing.T) func() {
 		findADB = oldFindADB
 		getADBVersion = oldGetADBVersion
 		adbStartServer = oldADBStartServer
+		adbKillServer = oldADBKillServer
+		adbServerStatus = oldADBServerStatus
 		adbMDNSServices = oldADBMDNSServices
 		adbDevices = oldADBDevices
 		adbDisconnect = oldADBDisconnect

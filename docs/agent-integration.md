@@ -18,9 +18,14 @@ Inspect the environment and available devices before changing connection state:
 
 ```sh
 wadb doctor --non-interactive --output json
+
+# If the adb daemon is stuck; this interrupts current adb connections:
+wadb doctor --restart-adb --non-interactive --output json
 wadb devices --non-interactive --output json
 wadb connect --device RF8M1234ABC --non-interactive --output json
 ```
+
+`doctor` also reads `adb server-status`. Its result includes `mdns_enabled` and `mdns_backend` when available; an older adb that lacks this command produces a warning while the remaining checks continue.
 
 If Android shows a pairing address and six-digit code, start:
 

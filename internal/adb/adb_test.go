@@ -28,6 +28,57 @@ func TestPairSendsCodeThroughStdin(t *testing.T) {
 	}
 }
 
+func TestKillServerUsesSelectedADBAndReturnsFailureOutput(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("posix-only test")
+	}
+	fake := filepath.Join(t.TempDir(), "adb")
+	script := "#!/bin/sh\n" +
+		"test \"$1\" = kill-server || exit 2\n" +
+		"echo daemon refused >&2\n" +
+		"exit 7\n"
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	err := KillServer(context.Background(), fake)
+	if err == nil || !strings.Contains(err.Error(), "adb kill-server") || !strings.Contains(err.Error(), "daemon refused") {
+		t.Fatalf("KillServer error = %v", err)
+	}
+}
+
+func TestParseServerStatusPreservesDisabledMDNS(t *testing.T) {
+	status := ParseServerStatus("version: \"37.0.0\"\nmdns_backend: OPENSCREEN\nmdns_enabled: false\n")
+	if status.MDNSEnabled == nil || *status.MDNSEnabled || status.MDNSBackend != "OPENSCREEN" {
+		t.Fatalf("status = %+v", status)
+	}
+}
+
+func TestParseServerStatusLeavesMissingMDNSUnknown(t *testing.T) {
+	status := ParseServerStatus("version: \"34.0.0\"\n")
+	if status.MDNSEnabled != nil || status.MDNSBackend != "" {
+		t.Fatalf("status = %+v", status)
+	}
+}
+
+func TestServerStatusUsesSelectedADB(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("posix-only test")
+	}
+	fake := filepath.Join(t.TempDir(), "adb")
+	script := "#!/bin/sh\n" +
+		"test \"$#\" -eq 1 || exit 2\n" +
+		"test \"$1\" = server-status || exit 3\n" +
+		"echo 'mdns_enabled: true'\n" +
+		"echo 'mdns_backend: LIBADBMDNS'\n"
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	status, err := ServerStatus(context.Background(), fake)
+	if err != nil || status.MDNSEnabled == nil || !*status.MDNSEnabled || status.MDNSBackend != "LIBADBMDNS" {
+		t.Fatalf("ServerStatus = %+v, %v", status, err)
+	}
+}
+
 // TestFindPrefersAndroidHome creates a fake adb in a temp ANDROID_HOME and
 // verifies Find() returns it ahead of $PATH and other candidates.
 func TestFindPrefersAndroidHome(t *testing.T) {

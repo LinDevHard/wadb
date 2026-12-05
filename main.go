@@ -40,6 +40,8 @@ var (
 	findADB         = adb.Find
 	getADBVersion   = adb.Version
 	adbStartServer  = adb.StartServer
+	adbKillServer   = adb.KillServer
+	adbServerStatus = adb.ServerStatus
 	adbMDNSServices = adb.MDNSServices
 	adbDevices      = adb.Devices
 	adbDisconnect   = adb.Disconnect
@@ -101,6 +103,9 @@ func executeCLI(args []string) int {
 	opts := options()
 	if err := opts.validateOutput(); err != nil {
 		return finishCLIError(commandAction(args), usageError{err}, opts.structuredJSON(), fs.Usage)
+	}
+	if opts.RestartADB && !(fs.NArg() == 1 && fs.Arg(0) == "doctor") {
+		return finishCLIError(commandAction(args), usageError{errors.New("--restart-adb is only valid with doctor")}, opts.structuredJSON(), fs.Usage)
 	}
 	if *showVersion {
 		if opts.structuredJSON() {
@@ -209,6 +214,7 @@ func registerFlags(fs *flag.FlagSet, env runOptions) (showVersion *bool, options
 	qrInvert := fs.Bool("qr-invert", env.QRInvert, "invert the QR code for terminals with a light background (env: WADB_QR_INVERT)")
 	qrSixel := fs.Bool("qr-sixel", env.QRSixel, "render the QR code as a sixel image (env: WADB_QR_SIXEL)")
 	verbose := fs.Bool("verbose", env.Verbose, "print discovered mDNS service entries to stderr (env: WADB_VERBOSE)")
+	restartADB := fs.Bool("restart-adb", false, "kill and restart the adb server before doctor diagnostics")
 	nonInteractive := fs.Bool("non-interactive", env.NonInteractive, "never prompt on a terminal; pairing codes may come from redirected stdin (env: WADB_NON_INTERACTIVE)")
 	pairingTimeout := fs.Duration("pair-timeout", env.PairingTimeout, "time to wait for the pairing mDNS announce (env: WADB_PAIR_TIMEOUT)")
 	connectTimeout := fs.Duration("connect-timeout", env.ConnectTimeout, "time to wait for the connect mDNS announce (env: WADB_CONNECT_TIMEOUT)")
@@ -234,6 +240,7 @@ func registerFlags(fs *flag.FlagSet, env runOptions) (showVersion *bool, options
 			QRInvert:       *qrInvert,
 			QRSixel:        *qrSixel,
 			Verbose:        *verbose,
+			RestartADB:     *restartADB,
 			NonInteractive: *nonInteractive,
 		}
 	}
@@ -296,6 +303,7 @@ func usageFor(fs *flag.FlagSet) {
 	fmt.Fprintln(w, "  devices  list devices known to adb and wireless debugging announces")
 	fmt.Fprintln(w, "  disconnect  disconnect one or all wireless devices")
 	fmt.Fprintln(w, "  doctor   report the local adb, its version, and mDNS services it can see")
+	fmt.Fprintln(w, "           use --restart-adb to kill and restart the adb server first")
 	fmt.Fprintln(w, "  capabilities  describe commands, side effects, interaction, and the JSON contract")
 	fmt.Fprintln(w, "  schema   print the embedded JSON Schema for --output json")
 	fmt.Fprintln(w)
@@ -428,11 +436,63 @@ func doctor(opts runOptions) error {
 		reportInterfaces(opts.Iface)
 	}
 
+	if opts.RestartADB {
+		if err := adbKillServer(ctx, adbPath); err != nil {
+			return withErrorCode("adb_error", err, "Check the adb server and retry wadb doctor --restart-adb.")
+		}
+	}
 	if err := adbStartServer(ctx, adbPath); err != nil {
 		return withErrorCode("adb_error", err, "Check the adb installation and run wadb doctor without --output json for details.")
 	}
+	result.ADBRestarted = opts.RestartADB
 	if !opts.structuredJSON() {
-		fmt.Println("adb server: running")
+		if opts.RestartADB {
+			fmt.Println("adb server: restarted and running")
+		} else {
+			fmt.Println("adb server: running")
+		}
+	}
+	serverStatus, statusErr := adbServerStatus(ctx, adbPath)
+	if statusErr != nil {
+		warning := statusErr.Error()
+		if !strings.HasPrefix(warning, "adb server-status:") {
+			warning = "adb server-status: " + warning
+		}
+		result.Warnings = append(result.Warnings, warning)
+		if !opts.structuredJSON() {
+			fmt.Println("warning:", warning)
+		}
+	} else {
+		result.MDNSEnabled = serverStatus.MDNSEnabled
+		result.MDNSBackend = serverStatus.MDNSBackend
+		if serverStatus.MDNSEnabled != nil {
+			if !opts.structuredJSON() {
+				fmt.Println("adb mDNS enabled:", *serverStatus.MDNSEnabled)
+			}
+			if !*serverStatus.MDNSEnabled {
+				warning := "adb mDNS is disabled; wireless devices cannot be discovered automatically"
+				result.Warnings = append(result.Warnings, warning)
+				result.Hints = append(result.Hints, "Set ADB_MDNS=1 and restart the adb server with wadb doctor --restart-adb.")
+				if !opts.structuredJSON() {
+					fmt.Println("warning:", warning)
+					fmt.Println("hint: set ADB_MDNS=1 and restart the adb server with wadb doctor --restart-adb.")
+				}
+			}
+		}
+		if serverStatus.MDNSBackend != "" {
+			if !opts.structuredJSON() {
+				fmt.Println("adb mDNS backend:", serverStatus.MDNSBackend)
+			}
+			if adbVersion.PlatformToolsMajor >= adb.Wifi2PlatformToolsMajor && serverStatus.MDNSBackend != "LIBADBMDNS" {
+				warning := "adb mDNS backend is " + serverStatus.MDNSBackend + "; LIBADBMDNS is recommended"
+				result.Warnings = append(result.Warnings, warning)
+				result.Hints = append(result.Hints, "Set ADB_MDNS_OPENSCREEN=0 and restart the adb server with wadb doctor --restart-adb.")
+				if !opts.structuredJSON() {
+					fmt.Println("warning:", warning)
+					fmt.Println("hint: set ADB_MDNS_OPENSCREEN=0 and restart the adb server with wadb doctor --restart-adb.")
+				}
+			}
+		}
 	}
 
 	services, err := adbMDNSServices(ctx, adbPath)
@@ -449,10 +509,15 @@ func doctor(opts runOptions) error {
 	serviceLines := adb.ParseMDNSServices(services)
 	result.MDNSServices = serviceLines
 	if len(serviceLines) == 0 {
-		result.Hints = append(result.Hints, "No mDNS services is normal when no Android device is advertising Wireless debugging.")
+		mdnsDisabled := result.MDNSEnabled != nil && !*result.MDNSEnabled
+		if !mdnsDisabled {
+			result.Hints = append(result.Hints, "No mDNS services is normal when no Android device is advertising Wireless debugging.")
+		}
 		if !opts.structuredJSON() {
 			fmt.Println("mDNS services: none reported by adb")
-			fmt.Println("hint: this is normal when no Android device is advertising Wireless debugging right now.")
+			if !mdnsDisabled {
+				fmt.Println("hint: this is normal when no Android device is advertising Wireless debugging right now.")
+			}
 			return nil
 		}
 		return writeJSONSuccess("doctor", result)
@@ -468,6 +533,9 @@ func doctor(opts runOptions) error {
 type doctorResult struct {
 	ADBPath       string   `json:"adb_path"`
 	ADBServer     string   `json:"adb_server"`
+	ADBRestarted  bool     `json:"adb_restarted,omitempty"`
+	MDNSEnabled   *bool    `json:"mdns_enabled,omitempty"`
+	MDNSBackend   string   `json:"mdns_backend,omitempty"`
 	PlatformTools int      `json:"platform_tools,omitempty"`
 	ADBVersion    string   `json:"adb_version,omitempty"`
 	Interfaces    []string `json:"interfaces"`
@@ -537,6 +605,7 @@ type runOptions struct {
 	QRInvert       bool
 	QRSixel        bool
 	Verbose        bool
+	RestartADB     bool
 	NonInteractive bool
 }
 

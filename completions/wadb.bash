@@ -13,7 +13,7 @@ _wadb() {
     cur="${COMP_WORDS[COMP_CWORD]}"
     prev="${COMP_WORDS[COMP_CWORD-1]}"
 	commands="pair connect devices disconnect doctor capabilities schema"
-	flags="--adb --iface --pair-only --qr-ascii --qr-invert --qr-sixel
+	flags="--adb --iface --pair-only --restart-adb --qr-ascii --qr-invert --qr-sixel
 	       --verbose --non-interactive --pair-timeout --connect-timeout --scan-timeout --device
 	       --all --json --output --version -v --help"
 

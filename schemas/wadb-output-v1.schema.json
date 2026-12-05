@@ -190,6 +190,9 @@
               "properties": {
                 "adb_path": { "type": "string" },
                 "adb_server": { "type": "string" },
+                "adb_restarted": { "type": "boolean" },
+                "mdns_enabled": { "type": "boolean" },
+                "mdns_backend": { "type": "string" },
                 "platform_tools": { "type": "integer" },
                 "adb_version": { "type": "string" },
                 "interfaces": { "type": "array", "items": { "type": "string" } },

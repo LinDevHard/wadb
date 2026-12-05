@@ -21,6 +21,7 @@ complete -c wadb -n __fish_use_subcommand -a schema -d 'Print the embedded struc
 complete -c wadb -l adb -r -F -d 'Path to adb binary'
 complete -c wadb -l iface -r -a '(__wadb_interfaces)' -d 'Network interface to browse for mDNS'
 complete -c wadb -l pair-only -d 'Pair the device, then exit without running adb connect'
+complete -c wadb -l restart-adb -d 'Kill and restart the adb server for doctor'
 complete -c wadb -l qr-ascii -d 'Render the QR code with plain ASCII blocks'
 complete -c wadb -l qr-invert -d 'Invert the QR code for terminals with a light background'
 complete -c wadb -l qr-sixel -d 'Render the QR code as a sixel image'

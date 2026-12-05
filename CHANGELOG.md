@@ -4,6 +4,13 @@ All notable changes to this project are documented here.
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-05
+
+### Added
+
+- `wadb doctor --restart-adb` kills and restarts the adb server before diagnostics, reporting a successful restart in text and structured output.
+- `wadb doctor` reports the server's mDNS enabled state and backend, with guidance when discovery is disabled or a newer adb uses an older backend.
+
 ## [1.3.0] - 2026-09-22
 
 ### Added
@@ -122,7 +129,8 @@ All notable changes to this project are documented here.
 - mDNS discovery for `_adb-tls-pairing._tcp` and `_adb-tls-connect._tcp`.
 - `adb pair` and `adb connect` orchestration.
 
-[Unreleased]: https://github.com/LinDevHard/wadb/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/LinDevHard/wadb/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/LinDevHard/wadb/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/LinDevHard/wadb/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/LinDevHard/wadb/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/LinDevHard/wadb/compare/v1.1.0...v1.1.1
